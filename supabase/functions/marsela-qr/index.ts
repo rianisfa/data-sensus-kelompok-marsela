@@ -171,7 +171,7 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true });
     }
 
-    // Tambah kegiatan melalui PIN pengurus. Tidak mengubah presensi yang ada.
+    // Tambah kegiatan dengan sesi pengurus. Tanggal lampau boleh disimpan; QR/presensi mandiri tetap hanya hari ini.
     if (action === "create_event") {
       if (!(await adminAuthorized(body))) return json({ error: "Akses pengurus tidak valid." }, 401);
 
@@ -179,7 +179,7 @@ Deno.serve(async (req: Request) => {
       const eventDate = typeof body.event_date === "string" ? body.event_date : "";
       const jenis = typeof body.jenis_pengajian === "string" ? body.jenis_pengajian : "";
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-      if (title.length < 3 || title.length > 150 || notes.length > 1000) return json({ error: "Nama kegiatan harus 3–150 karakter; keterangan maksimal 1000 karakter." }, 400);
+      if (title.length < 3 || title.length > 120 || notes.length > 1000) return json({ error: "Nama kegiatan harus 3–120 karakter; keterangan maksimal 1000 karakter." }, 400);
       if (!["Kelompok", "Caberawit", "Muda-Mudi", "Desa", "Pusat"].includes(jenis)) return json({ error: "Jenis pengajian tidak valid." }, 400);
       if (typeof body.include_mudamudi !== "boolean" || typeof body.is_open !== "boolean") return json({ error: "Pilihan kegiatan tidak valid." }, 400);
       if (body.include_mudamudi && !["Kelompok", "Desa"].includes(jenis)) return json({ error: "Menyertakan Muda-Mudi hanya untuk kegiatan Kelompok atau Desa." }, 400);
@@ -194,10 +194,19 @@ Deno.serve(async (req: Request) => {
       if (existing && existing.length > 0) return json({ error: "Kegiatan dengan nama, tanggal, dan jenis sama sudah ada." }, 409);
 
       const { data: created, error: insertError } = await db.from("marsela_events")
-        .insert({ title, event_date: eventDate, jenis_pengajian: jenis, notes: notes || null,
-          include_mudamudi: body.include_mudamudi, is_open: body.is_open })
+        .insert({ title, event_date: eventDate, jenis_pengajian: jenis, notes,
+          include_mudamudi: body.include_mudamudi, is_open: body.is_open, is_archived: false })
         .select("id,title,event_date,jenis_pengajian,notes,include_mudamudi,is_open").single();
-      if (insertError) throw insertError;
+      if (insertError) {
+        // Rincian Postgres tetap berada di log server; admin mendapat kode diagnostik yang aman.
+        console.error("create_event insert failed", { code: insertError.code, message: insertError.message, details: insertError.details });
+        if (insertError.code === "23505" && insertError.message.includes("marsela_events_pkey")) {
+          return json({ error: "ID otomatis kegiatan bertabrakan dengan data lama (23505). Pengurus database perlu menyelaraskan sequence ID marsela_events." }, 409);
+        }
+        if (insertError.code === "23505") return json({ error: "Kegiatan bertabrakan dengan data yang sudah tersimpan (23505). Muat ulang dan periksa daftar kegiatan." }, 409);
+        const code = /^[A-Z0-9]{5}$/.test(insertError.code || "") ? insertError.code : "DB";
+        return json({ error: `Database menolak penyimpanan kegiatan (${code}). Periksa log Edge Function marsela-qr pada Supabase.` }, 500);
+      }
       return json({ ok: true, event: created }, 201);
     }
 
@@ -284,7 +293,7 @@ Deno.serve(async (req: Request) => {
       const eventDate = typeof body.event_date === "string" ? body.event_date : "";
       const jenis = typeof body.jenis_pengajian === "string" ? body.jenis_pengajian : "";
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-      if (title.length < 3 || title.length > 150 || notes.length > 1000) return json({ error: "Nama atau keterangan kegiatan tidak valid." }, 400);
+      if (title.length < 3 || title.length > 120 || notes.length > 1000) return json({ error: "Nama atau keterangan kegiatan tidak valid." }, 400);
       if (!["Kelompok", "Caberawit", "Muda-Mudi", "Desa", "Pusat"].includes(jenis)) return json({ error: "Jenis pengajian tidak valid." }, 400);
       if (typeof body.include_mudamudi !== "boolean" || typeof body.is_open !== "boolean") return json({ error: "Pilihan kegiatan tidak valid." }, 400);
       if (body.include_mudamudi && !["Kelompok", "Desa"].includes(jenis)) return json({ error: "Muda-Mudi hanya dapat disertakan pada kegiatan Kelompok atau Desa." }, 400);
@@ -412,7 +421,12 @@ Deno.serve(async (req: Request) => {
 
     return json({ error: "Aksi tidak dikenal." }, 400);
   } catch (error) {
-    console.error("marsela-qr error", error);
+    console.error("marsela-qr error", { action, error });
+    if (action === "create_event" || action === "update_event") {
+      const rawCode = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+      const code = /^[A-Z0-9]{5}$/.test(rawCode) ? rawCode : "SERVER";
+      return json({ error: `Permintaan pengelolaan kegiatan gagal (${code}). Periksa log Edge Function marsela-qr pada Supabase.` }, 500);
+    }
     return json({ error: "Permintaan tidak dapat diproses. Periksa konfigurasi fungsi dan database." }, 500);
   }
 });
