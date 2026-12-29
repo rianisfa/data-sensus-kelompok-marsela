@@ -24,6 +24,7 @@ function monthAgo(dateISO){
 }
 const read = r => {if(r.error) throw r.error;return r.data;};
 let db, members=[],events=[],selected=null,presence=new Map(),selectedRecapIds=new Set(),recapPresence=new Map(),rows=[];
+let manualEvents=[], manualRequest=0, selectionRequest=0;
 let qrValidation='none',qrValidatedEventId=null;
 const message = txt => {el('presensi-message').textContent=txt;};
 const qrFunctionUrl = () => `${String(config.supabaseUrl||'').replace(/\/$/,'')}/functions/v1/marsela-qr`;
@@ -58,8 +59,7 @@ function tabs(){
       if(selector&&selector.value!=='self'){
         selector.value='self';
         updateAttendanceMode();
-        updateEventOptions();
-        changeEvent().catch(handleError);
+        reloadModeEvents().catch(handleError);
       }
     }
     window.showMarselaSection(map[b.dataset.tab]||'beranda-section');
@@ -74,8 +74,7 @@ function tabs(){
         if(selector){
           selector.value='manual';
           updateAttendanceMode();
-          updateEventOptions();
-          changeEvent().catch(handleError);
+          reloadModeEvents().catch(handleError);
         }
         window.showMarselaSection('presensi-section');
       }else{
@@ -143,10 +142,9 @@ async function loadInitial(){
   members=read(await db.from('marsela_members').select('id,nama,kategori,is_active').eq('is_active',true).order('nama').limit(1000));
   const today=jakartaToday();
   events=read(await db.from('marsela_events').select('id,title,event_date,notes,is_open,jenis_pengajian,include_mudamudi').gte('event_date',monthAgo(today)).lte('event_date',today).order('event_date',{ascending:false}).order('id',{ascending:false}).limit(1000));
-  updateEventOptions();
   selectedRecapIds=new Set(events.map(e=>String(e.id)));
   renderRecapChecks();
-  await changeEvent();
+  await reloadModeEvents();
 }
 function closeMemberSuggestions(){
   el('member-suggestions').hidden=true;
@@ -171,19 +169,81 @@ function searchMemberOptions(){
   showSelected();
 }
 
+// Data historis dipisahkan dari rekap publik satu bulan dan presensi anggota hari ini.
+async function loadManualEvents(){
+  if(attendanceMode()!=='manual'||!window.marselaIsAdmin?.())return;
+  const request=++manualRequest;
+  const monthInput=el('historical-month'), info=el('historical-month-info');
+  const today=jakartaToday();
+  monthInput.max=today.slice(0,7);
+  if(!monthInput.value)monthInput.value=today.slice(0,7);
+  const month=monthInput.value;
+  // Kosongkan pilihan sebelum memuat bulan lain agar kegiatan lama tidak terkirim secara keliru.
+  ++selectionRequest;
+  selected=null;presence=new Map();historicalSelected.clear();manualEvents=[];
+  const select=el('public-event');
+  select.innerHTML=option('','— Memuat kegiatan —');select.disabled=true;
+  renderHistoricalList();showSelected();
+  try{
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month>today.slice(0,7)){
+      info.textContent='Pilih bulan saat ini atau bulan lampau.';return;
+    }
+    info.textContent='Memuat kegiatan…';
+    const [year,m]=month.split('-').map(Number);
+    const last=new Date(Date.UTC(year,m,0)).getUTCDate();
+    const end=[`${month}-${String(last).padStart(2,'0')}`,today].sort()[0];
+    const list=[];let offset=0;
+    while(true){
+      const page=read(await db.from('marsela_events')
+        .select('id,title,event_date,notes,is_open,jenis_pengajian,include_mudamudi')
+        .eq('is_archived',false).gte('event_date',`${month}-01`).lte('event_date',end)
+        .order('event_date',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499));
+      if(request!==manualRequest||attendanceMode()!=='manual'||!window.marselaIsAdmin?.())return;
+      list.push(...page);if(page.length<500)break;offset+=500;
+    }
+    manualEvents=list;
+    info.textContent=list.length?`${list.length} kegiatan ditemukan.`:'Tidak ada kegiatan aktif pada bulan ini.';
+    updateEventOptions();
+    await changeEvent();
+  }catch(error){
+    if(request===manualRequest&&attendanceMode()==='manual')info.textContent='Gagal memuat kegiatan: '+(error.message||String(error));
+  }finally{
+    if(request===manualRequest&&attendanceMode()==='manual'){
+      select.disabled=false;
+      if(!manualEvents.length)select.innerHTML=option('','— Tidak ada kegiatan —');
+    }
+  }
+}
+async function reloadModeEvents(){
+  if(attendanceMode()==='manual'&&window.marselaIsAdmin?.())return loadManualEvents();
+  ++manualRequest;
+  manualEvents=[];
+  if(attendanceMode()!=='qr')el('public-event').disabled=false;
+  updateEventOptions();
+  await changeEvent();
+}
+function modeEvents(){
+  const today=jakartaToday();
+  return attendanceMode()==='manual'&&window.marselaIsAdmin?.()
+    ? manualEvents.filter(e=>e.event_date<=today)
+    : events.filter(e=>e.event_date===today);
+}
 function updateEventOptions(){
   const select=el('public-event');
   if(!select)return;
   const previous=select.value;
-  const today=jakartaToday();
-  const list=attendanceMode()==='manual' ? events.filter(e=>e.event_date<=today) : events.filter(e=>e.event_date===today);
+  const list=modeEvents();
   select.innerHTML=option('','— Pilih kegiatan —')+list.map(e=>option(e.id,eventText(e))).join('');
   if(list.some(e=>String(e.id)===previous))select.value=previous;
 }
 async function changeEvent(){
+  const request=++selectionRequest;
   historicalSelected.clear();
-  selected=events.find(e=>String(e.id)===el('public-event').value && (attendanceMode()==='manual' ? e.event_date<=jakartaToday() : e.event_date===jakartaToday()))||null;
-  presence=await getPresence(selected);
+  selected=null;presence=new Map();renderHistoricalList();showSelected();
+  const event=modeEvents().find(e=>String(e.id)===el('public-event').value)||null;
+  const loadedPresence=await getPresence(event);
+  if(request!==selectionRequest)return;
+  selected=event;presence=loadedPresence;
   setMemberOptions();
   renderHistoricalList();
   await refreshRecap();
@@ -192,9 +252,10 @@ function attendanceMode(){
   return new URLSearchParams(window.location.search).has('presensiToken') ? 'qr' : (el('attendance-mode')?.value || 'self');
 }
 function updateAttendanceMode(){
-  const mode=attendanceMode();
   const selector=el('attendance-mode');
   if(selector?.value==='manual'&&!window.marselaIsAdmin?.())selector.value='self';
+  const mode=attendanceMode();
+  const monthWrap=el('historical-month-wrap');if(monthWrap)monthWrap.hidden=mode!=='manual';
   const wrap=el('manual-admin-pin-wrap');
   const pin=el('manual-admin-pin');
   if(selector){
@@ -223,6 +284,7 @@ function showSelected(){
   const pinReady=mode!=='manual'||!!el('manual-admin-pin')?.value.trim();
   const qrReady=mode!=='qr'||(qrValidation==='valid'&&String(selected?.id)===String(qrValidatedEventId));
   el('submit-attendance').disabled=!selected||!id||!allowed||!!existing||!open||!pinReady||!qrReady;
+  if(mode==='manual'){el('selected-info').textContent=!selected?'Pilih bulan dan kegiatan terlebih dahulu.':!open?'Kegiatan belum berlangsung atau presensi hari ini belum dibuka.':`Input presensi untuk ${dateLabel(selected.event_date)}. Centang anggota sesuai buku presensi.`;return;}
   el('selected-info').textContent=mode==='qr'&&qrValidation==='invalid'?'QR tidak valid atau sudah kedaluwarsa. Minta QR baru kepada pengurus.':!selected?'Pilih kegiatan terlebih dahulu.':!id?'Pilih anggota terlebih dahulu.':existing?`Nama ini sudah tercatat: ${existing}. Presensi terkunci dan tidak dapat diubah.`:!open?(mode==='manual'?'Kegiatan belum berlangsung atau tidak memenuhi syarat input historis.':'Kegiatan ini tidak membuka presensi hari ini.'):mode==='qr'&&!qrReady?'Memvalidasi tautan QR…':mode==='manual'&&selected.event_date<today?`Input historis untuk ${dateLabel(selected.event_date)}. Pastikan cocok dengan buku presensi.`:`Siap mengisi untuk ${members.find(m=>m.id===id)?.nama||''}. Pastikan status sudah benar.`;
 }
 function updateCategoryOptions(){
@@ -408,6 +470,8 @@ function renderHistoricalList(){
   el('historical-submit').disabled=historicalBusy||!historicalSelected.size||!allowedDate;
   el('historical-check-visible').disabled=historicalBusy;
   el('historical-clear').disabled=historicalBusy;
+  el('historical-month').disabled=historicalBusy;
+  if(historicalBusy)el('public-event').disabled=true;
 }
 function confirmHistoricalSubmission(count, label){
   return new Promise(resolve=>{
@@ -479,7 +543,7 @@ async function submitHistorical(){
   }catch(error){
     result.textContent=`Proses terhenti: ${error.message||error}. Periksa hasil sebelum mengulang.`;
     showHistoricalNotice(success,[...errors,`Proses terhenti: ${error.message||error}`],label);
-  }finally{historicalBusy=false;renderHistoricalList();showSelected();}
+  }finally{historicalBusy=false;if(attendanceMode()==='manual')el('public-event').disabled=false;renderHistoricalList();showSelected();}
 }
 
 function bindHistorical(){
@@ -533,7 +597,13 @@ async function init(){
   });
   document.addEventListener('click',ev=>{if(!el('member-picker-wrap').contains(ev.target))closeMemberSuggestions();});
   el('manual-admin-pin')?.addEventListener('input',()=>{showSelected();renderHistoricalList();});
-  el('attendance-mode')?.addEventListener('change',()=>{updateAttendanceMode();updateEventOptions();changeEvent().catch(handleError);});
+  el('attendance-mode')?.addEventListener('change',()=>{updateAttendanceMode();reloadModeEvents().catch(handleError);});
+  el('historical-month')?.addEventListener('change',()=>loadManualEvents().catch(handleError));
+  window.addEventListener('marsela:events-changed',ev=>{
+    const date=ev.detail?.eventDate;
+    if(date&&date<=jakartaToday()&&window.marselaIsAdmin?.())el('historical-month').value=date.slice(0,7);
+    loadInitial().catch(handleError);
+  });
   updateAttendanceMode();
   el('public-category').addEventListener('change',renderRoster);
   el('attendance-form').addEventListener('submit',submit);

@@ -71,7 +71,7 @@
       <div id="marsela-manage-list" style="max-height:290px;overflow:auto;display:grid;gap:8px;margin:10px 0 18px"></div>
       <p id="marsela-manage-edit-hint" hidden style="color:#526779;font-size:13px"></p>
       <form id="marsela-manage-form" style="display:grid;gap:12px">
-        <label style="display:grid;gap:5px">Nama kegiatan<input name="title" maxlength="150" minlength="3" required placeholder="Contoh: Pengajian Kelompok" style="width:100%;padding:11px;border:1px solid #c9d9df;border-radius:9px"></label>
+        <label style="display:grid;gap:5px">Nama kegiatan<input name="title" maxlength="120" minlength="3" required placeholder="Contoh: Pengajian Kelompok" style="width:100%;padding:11px;border:1px solid #c9d9df;border-radius:9px"></label>
         <label style="display:grid;gap:5px">Tanggal kegiatan<input name="event_date" type="date" required style="width:100%;padding:11px;border:1px solid #c9d9df;border-radius:9px"></label>
         <label style="display:grid;gap:5px">Jenis pengajian<select name="jenis_pengajian" required style="width:100%;padding:11px;border:1px solid #c9d9df;border-radius:9px"><option value="Kelompok">Kelompok</option><option value="Caberawit">Caberawit</option><option value="Muda-Mudi">Muda-Mudi</option><option value="Desa">Desa</option><option value="Pusat">Pusat</option></select></label>
         <label style="display:grid;gap:5px">Keterangan<textarea name="notes" rows="3" maxlength="500" placeholder="Lokasi atau keterangan kegiatan" style="width:100%;padding:11px;border:1px solid #c9d9df;border-radius:9px"></textarea></label>
@@ -96,6 +96,14 @@
     };
     form.elements.namedItem('jenis_pengajian').addEventListener('change',updateMudamudiChoice);
     updateMudamudiChoice();
+    const dateField=form.elements.namedItem('event_date');
+    const openField=form.elements.namedItem('is_open');
+    function syncOpenChoice(){
+      openField.disabled=dateField.value!==dateWIB();
+      if(openField.disabled)openField.checked=false;
+    }
+    dateField.addEventListener('change',syncOpenChoice);
+    syncOpenChoice();
     const confirm=overlay.querySelector('#marsela-manage-confirm');
     const output=overlay.querySelector('#marsela-manage-result');
     const save=overlay.querySelector('#marsela-manage-save');
@@ -115,7 +123,7 @@
       if(!response.ok||result.error||result.ok===false)throw new Error(result.error||`Server menolak permintaan (HTTP ${response.status}).`);
       return result;
     }
-    function startNew(){editingId=null;form.reset();updateMudamudiChoice();form.hidden=false;confirm.hidden=true;editHint.hidden=true;newBtn.textContent='+ Tambah Baru';output.textContent='';field('title').focus();}
+    function startNew(){editingId=null;form.reset();updateMudamudiChoice();syncOpenChoice();form.hidden=false;confirm.hidden=true;editHint.hidden=true;newBtn.textContent='+ Tambah Baru';output.textContent='';field('title').focus();}
     async function reloadManaged(){
       list.textContent='Memuat daftar kegiatan…';
       try{
@@ -137,7 +145,7 @@
         editingId=event.id;form.hidden=false;confirm.hidden=true;
         field('title').value=event.title;field('event_date').value=event.event_date;
         field('jenis_pengajian').value=event.jenis_pengajian;field('notes').value=event.notes||'';
-        field('include_mudamudi').checked=!!event.include_mudamudi;updateMudamudiChoice();field('is_open').checked=!!event.is_open;
+        field('include_mudamudi').checked=!!event.include_mudamudi;updateMudamudiChoice();field('is_open').checked=!!event.is_open;syncOpenChoice();
         editHint.hidden=false;editHint.textContent=`Mengedit kegiatan #${event.id}. Tanggal terkunci jika sudah ada presensi atau sesi QR. Jenis pengajian dan peserta boleh disesuaikan; catatan presensi lama tetap tersimpan.`;
         field('title').focus();output.textContent='';return;
       }
@@ -146,7 +154,7 @@
       saving=true;btn.disabled=true;output.textContent='Memproses…';
       try{
         await callAdmin(op==='delete'?'delete_event':op==='archive'?'archive_event':'restore_event',{eventId:event.id,...(op==='delete'?{confirmTitle:event.title}:{})});
-        output.textContent='Perubahan kegiatan berhasil.';await reloadManaged();await Promise.allSettled([refreshData(),loadSchedule()]);await loadDashboard().catch(console.error);
+        output.textContent='Perubahan kegiatan berhasil.';await reloadManaged();await Promise.allSettled([refreshData(),loadSchedule()]);window.dispatchEvent(new CustomEvent('marsela:events-changed'));await loadDashboard().catch(console.error);
       }catch(err){output.textContent='Gagal: '+(err.message||String(err));}
       finally{saving=false;btn.disabled=false;}
     });
@@ -163,7 +171,7 @@
       const event_date=String(data.get('event_date')||'');
       const jenis_pengajian=String(data.get('jenis_pengajian')||'');
       const notes=String(data.get('notes')||'').trim();
-      if(title.length<3||title.length>150||!/^\d{4}-\d{2}-\d{2}$/.test(event_date)){
+      if(title.length<3||title.length>120||!/^\d{4}-\d{2}-\d{2}$/.test(event_date)){
         output.textContent='Periksa nama dan tanggal kegiatan.';return;
       }
       const duplicate=allManaged.some(x=>x.id!==editingId&&x.event_date===event_date&&x.jenis_pengajian===jenis_pengajian&&x.title.trim().toLowerCase()===title.toLowerCase());
@@ -177,10 +185,14 @@
       saving=true;save.disabled=true;save.textContent='Menyimpan…';output.textContent='Mengirim kegiatan ke server…';
       try{
         await callAdmin(editingId?'update_event':'create_event',{...(editingId?{eventId:editingId}:{}),...pending});
+        const savedDate=pending.event_date;
         output.textContent=`Kegiatan berhasil ${editingId?'diperbarui':'disimpan'}: ${pending.title} (${dateID(pending.event_date)}).`;
         editingId=null;editHint.hidden=true;await reloadManaged();
-        pending=null;confirm.hidden=true;form.hidden=false;form.reset();
+        pending=null;confirm.hidden=true;form.hidden=false;form.reset();updateMudamudiChoice();syncOpenChoice();
+        // Tampilkan langsung bulan dan tanggal kegiatan yang baru disimpan.
+        [calendarYear,calendarMonth]=savedDate.slice(0,7).split('-').map(Number);calendarSelected=savedDate;
         await Promise.allSettled([refreshData(),loadSchedule()]);
+        window.dispatchEvent(new CustomEvent('marsela:events-changed',{detail:{eventDate:savedDate}}));
         await loadDashboard().catch(console.error);
       }catch(error){output.textContent='Gagal menyimpan: '+(error.message||String(error));}
       finally{saving=false;save.disabled=false;save.textContent='Simpan Kegiatan';}

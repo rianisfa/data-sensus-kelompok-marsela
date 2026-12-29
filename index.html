@@ -119,6 +119,7 @@
         <h3>Isi Presensi</h3>
         <form id="attendance-form" class="form-grid">
           <label>Mode presensi<select id="attendance-mode"><option value="self">Presensi anggota (hari ini)</option><option value="manual" hidden disabled>Input pengurus dari buku presensi</option></select></label>
+          <label id="historical-month-wrap" hidden>Bulan kegiatan historis<input id="historical-month" type="month" aria-label="Bulan kegiatan historis"><small id="historical-month-info" aria-live="polite"></small></label>
           <label>Kegiatan<select id="public-event" required></select></label>
           <div id="member-picker-wrap" style="position:relative;min-width:0">
             <label for="member-search">Nama anggota</label>
