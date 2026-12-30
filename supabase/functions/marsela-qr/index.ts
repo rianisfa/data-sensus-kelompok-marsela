@@ -263,6 +263,52 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, member: changed });
     }
 
+    // Hapus permanen dengan preview dan konfirmasi eksplisit. Endpoint baru wajib sesi pengurus.
+    if (action === "delete_event_preview" || action === "delete_event_permanently") {
+      if (!(await adminAuthorized({ adminToken: body.adminToken }))) {
+        return json({ error: "Sesi pengurus tidak valid. Silakan login ulang." }, 401);
+      }
+      const eventId = Number(body.eventId);
+      if (!Number.isSafeInteger(eventId) || eventId <= 0) return json({ error: "ID kegiatan tidak valid." }, 400);
+
+      if (action === "delete_event_preview") {
+        const { data: event, error: eventError } = await db.from("marsela_events")
+          .select("id,title,event_date,is_open,is_archived").eq("id", eventId).maybeSingle();
+        if (eventError) throw eventError;
+        if (!event) return json({ error: "Kegiatan tidak ditemukan." }, 404);
+        const [{ count: attendanceCount, error: aErr }, { count: qrCount, error: qErr }] = await Promise.all([
+          db.from("marsela_attendance").select("event_id", { count: "exact", head: true }).eq("event_id", eventId),
+          db.from("marsela_qr_sessions").select("id", { count: "exact", head: true }).eq("event_id", eventId),
+        ]);
+        if (aErr) throw aErr;
+        if (qErr) throw qErr;
+        if (attendanceCount === null || qrCount === null) throw new Error("Jumlah relasi tidak tersedia");
+        return json({ ok: true, event, attendanceCount, qrCount });
+      }
+
+      const { confirmPhrase, confirmTitle, confirmDate, expectedAttendance, expectedQr } = body;
+      if (confirmPhrase !== `HAPUS #${eventId}` || typeof confirmTitle !== "string" ||
+          typeof confirmDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(confirmDate) ||
+          typeof expectedAttendance !== "number" || !Number.isSafeInteger(expectedAttendance) || expectedAttendance < 0 ||
+          typeof expectedQr !== "number" || !Number.isSafeInteger(expectedQr) || expectedQr < 0) {
+        return json({ error: "Konfirmasi penghapusan tidak lengkap atau tidak cocok. Periksa ulang kegiatan." }, 400);
+      }
+      // RPC mengunci dan memeriksa ulang target serta jumlah relasi. Seluruh operasi satu transaksi.
+      const { data: result, error } = await db.rpc("marsela_delete_event_permanent", {
+        p_event_id: eventId,
+        p_expected_title: confirmTitle,
+        p_expected_date: confirmDate,
+        p_expected_attendance: expectedAttendance,
+        p_expected_qr: expectedQr,
+      });
+      if (error) {
+        console.error("delete_event_permanently failed", { code: error.code, message: error.message });
+        return json({ error: `Penghapusan gagal (${error.code || "DB"}). Muat ulang daftar sebelum mencoba lagi; operasi database bersifat atomik.` }, 500);
+      }
+      if (!result?.ok) return json({ error: result?.error || "Kegiatan tidak dapat dihapus." }, 409);
+      return json({ ok: true, deletedId: eventId, deletedAttendance: result.deleted_attendance, deletedQr: result.deleted_qr });
+    }
+
     // Kelola kegiatan: edit, arsip, pulihkan, hapus dengan pemeriksaan relasi.
     if (["update_event", "archive_event", "restore_event", "delete_event"].includes(action)) {
       if (!(await adminAuthorized(body))) return json({ error: "Akses pengurus tidak valid." }, 401);

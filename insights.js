@@ -33,7 +33,254 @@
  }catch(e){statusMsg('insight-member-results','Gagal memuat riwayat: '+e.message);}}
  async function report(){const month=$('insight-report-month').value,kind=$('insight-report-type').value;if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)){statusMsg('insight-report-results','Pilih bulan laporan yang valid.');return;}const last=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate();const end=[month+'-'+last,today()].sort()[0];if(month+'-01'>today()){statusMsg('insight-report-results','Bulan mendatang belum memiliki laporan kehadiran.');return;}const btn=$('insight-report-load');btn.disabled=true;statusMsg('insight-report-results','Menyiapkan laporan bulanan…');try{const {events,byEvent}=await getPeriod(month+'-01',end);reportRows=events.filter(e=>!kind||e.jenis_pengajian===kind).map(e=>analyze(e,byEvent));reportMonth=month;reportType=kind;const sum=f=>reportRows.reduce((n,x)=>n+x[f],0),total=sum('total'),hadir=sum('hadir');$('insight-report-results').innerHTML=`<h4>Laporan ${esc(monthText(month))}${kind?' · '+esc(kind):''}</h4><div class="insight-metrics"><span><b>${reportRows.length}</b>Kegiatan</span><span><b>${total}</b>Kesempatan</span><span><b>${hadir}</b>Hadir</span><span><b>${sum('izin')}</b>Izin</span><span><b>${sum('sakit')}</b>Sakit</span><span><b>${percentage(hadir,total)}</b>Kehadiran</span></div><div class="insight-scroll"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Kegiatan</th><th>Total</th><th>Hadir</th><th>Izin</th><th>Sakit</th><th>%</th></tr></thead><tbody>${reportRows.length?reportRows.map(x=>`<tr><td>${esc(friendlyDate(x.event.event_date))}</td><td>${esc(x.event.jenis_pengajian)}</td><td>${esc(x.event.title)}</td><td>${x.total}</td><td>${x.hadir}</td><td>${x.izin}</td><td>${x.sakit}</td><td>${percentage(x.hadir,x.total)}</td></tr>`).join(''):'<tr><td colspan="8">Belum ada kegiatan pada periode ini.</td></tr>'}</tbody></table></div>`;$('insight-report-print').disabled=!reportRows.length;
  }catch(e){reportRows=[];$('insight-report-print').disabled=true;statusMsg('insight-report-results','Gagal memuat laporan: '+e.message);}finally{btn.disabled=false;}}
- function printReport(){if(!reportRows.length)return;const sum=f=>reportRows.reduce((n,x)=>n+x[f],0);const total=sum('total'),hadir=sum('hadir');const title='Laporan Pengajian Marsela — '+monthText(reportMonth)+(reportType?' — '+reportType:'');const safeTitle=esc(title);const table=reportRows.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(friendlyDate(x.event.event_date))}</td><td>${esc(x.event.jenis_pengajian)}</td><td>${esc(x.event.title)}</td><td>${x.total}</td><td>${x.hadir}</td><td>${x.izin}</td><td>${x.sakit}</td><td>${percentage(x.hadir,x.total)}</td></tr>`).join('');const html=`<!doctype html><html lang="id"><head><meta charset="UTF-8"><title>${safeTitle}</title><style>@page{size:A4 landscape;margin:14mm}body{font:12px Arial,sans-serif;color:#183449}h1{font-size:22px;margin-bottom:4px}h2{font-size:15px}p{color:#64748b}table{width:100%;border-collapse:collapse;margin:18px 0}th,td{padding:8px;border:1px solid #cbd5e1;text-align:left}th{background:#17394c;color:white}tr:nth-child(even){background:#f4f8f8}.summary{display:flex;gap:18px;font-weight:bold;padding:12px;background:#e7f8f3}.footnote{font-size:11px;margin-top:22px}</style></head><body><h1>MARSELA DASHBOARD</h1><h2>${safeTitle}</h2><p>Dicetak: ${esc(friendlyDate(today()))} (WIB)</p><div class="summary"><span>${reportRows.length} kegiatan</span><span>${total} kesempatan hadir</span><span>${hadir} hadir</span><span>${sum('izin')} izin</span><span>${sum('sakit')} sakit</span><span>${percentage(hadir,total)} kehadiran</span></div><table><thead><tr><th>No.</th><th>Tanggal</th><th>Jenis</th><th>Kegiatan</th><th>Total</th><th>Hadir</th><th>Izin</th><th>Sakit</th><th>Kehadiran</th></tr></thead><tbody>${table}</tbody></table><p class="footnote">Persentase = Hadir / total kesempatan hadir. Total peserta historis dihitung berdasarkan kategori anggota aktif saat ini, bukan snapshot pertemuan.</p></body></html>`;const win=window.open('','_blank');if(!win){alert('Browser memblokir jendela cetak. Izinkan pop-up dari website Marsela lalu coba lagi.');return;}win.document.open();win.document.write(html);win.document.close();win.focus();setTimeout(()=>win.print(),350);}
+ let finishPrint = null;
+
+ function printReport() {
+    if (!reportRows.length) return;
+
+    if (
+        $('insight-report-load').disabled ||
+        $('insight-report-month').value !== reportMonth ||
+        $('insight-report-type').value !== reportType
+    ) {
+        alert('Klik Tampilkan Laporan terlebih dahulu.');
+        return;
+    }
+
+    if (finishPrint) finishPrint();
+
+    const sum = f => reportRows.reduce((n, x) => n + x[f], 0);
+    const total = sum('total');
+    const hadir = sum('hadir');
+
+    const title = 'Laporan Pengajian Marsela - ' +
+        monthText(reportMonth) +
+        (reportType ? ' - ' + reportType : '');
+
+    const rows = reportRows.map((x, i) => `
+        <tr>
+            <td>${i + 1}</td>
+            <td>${esc(friendlyDate(x.event.event_date))}</td>
+            <td>${esc(x.event.jenis_pengajian)}</td>
+            <td>${esc(x.event.title)}</td>
+            <td>${x.total}</td>
+            <td>${x.hadir}</td>
+            <td>${x.izin}</td>
+            <td>${x.sakit}</td>
+            <td>${percentage(x.hadir, x.total)}</td>
+        </tr>
+    `).join('');
+
+    const sheet = document.createElement('section');
+    sheet.id = 'marsela-print-report';
+
+    sheet.innerHTML = `
+        <h1>MARSELA DASHBOARD</h1>
+        <h2>${esc(title)}</h2>
+        <p>Dicetak: ${esc(friendlyDate(today()))} (WIB)</p>
+
+        <div class="print-summary">
+            <div><b>${reportRows.length}</b>Kegiatan</div>
+            <div><b>${total}</b>Kesempatan</div>
+            <div><b>${hadir}</b>Hadir</div>
+            <div><b>${sum('izin')}</b>Izin</div>
+            <div><b>${sum('sakit')}</b>Sakit</div>
+            <div><b>${percentage(hadir, total)}</b>Kehadiran</div>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>No.</th>
+                    <th>Tanggal</th>
+                    <th>Jenis</th>
+                    <th>Kegiatan</th>
+                    <th>Total</th>
+                    <th>Hadir</th>
+                    <th>Izin</th>
+                    <th>Sakit</th>
+                    <th>Kehadiran</th>
+                </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+        </table>
+
+        <p class="print-note">
+            Persentase = Hadir / total kesempatan hadir.
+            Total peserta historis dihitung berdasarkan
+            kategori anggota aktif saat ini,
+            bukan snapshot pertemuan.
+        </p>
+    `;
+
+    const style = document.createElement('style');
+
+    style.textContent = `
+        #marsela-print-report {
+            display: none !important;
+        }
+
+        @media print {
+            @page {
+                size: A4 landscape;
+                margin: 14mm;
+            }
+
+            html.marsela-printing,
+            html.marsela-printing body {
+                display: block !important;
+                position: static !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                width: auto !important;
+                height: auto !important;
+                min-height: 0 !important;
+                min-width: 0 !important;
+                max-width: none !important;
+                overflow: visible !important;
+                background: white !important;
+            }
+
+            html.marsela-printing body >
+            :not(#marsela-print-report) {
+                display: none !important;
+            }
+
+            html.marsela-printing #marsela-print-report {
+                display: block !important;
+                position: static;
+                width: 100%;
+                background: white;
+                color: #183449;
+                font: 11pt Arial, sans-serif;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+
+            #marsela-print-report h1 {
+                font: bold 20pt Arial, sans-serif;
+                margin: 0 0 5pt;
+                color: #17394c;
+            }
+
+            #marsela-print-report h2 {
+                font: bold 14pt Arial, sans-serif;
+                text-align: left;
+                margin: 0 0 8pt;
+                color: #17394c;
+            }
+
+            #marsela-print-report .print-summary {
+                display: grid;
+                grid-template-columns: repeat(6, minmax(0, 1fr));
+                margin: 12pt 0;
+                border: 1px solid #cbd5e1;
+                break-inside: avoid;
+            }
+
+            #marsela-print-report .print-summary div {
+                padding: 9pt 4pt;
+                text-align: center;
+                background: #e7f8f3;
+                border: 1px solid #cbd5e1;
+                font-size: 9pt;
+            }
+
+            #marsela-print-report .print-summary b {
+                display: block;
+                font-size: 16pt;
+                margin-bottom: 4pt;
+            }
+
+            #marsela-print-report table {
+                width: 100% !important;
+                min-width: 0 !important;
+                border-collapse: collapse;
+                border-spacing: 0;
+                table-layout: auto;
+                border-radius: 0;
+                box-shadow: none;
+                overflow: visible;
+            }
+
+            #marsela-print-report thead {
+                display: table-header-group;
+            }
+
+            #marsela-print-report tbody {
+                display: table-row-group;
+            }
+
+            #marsela-print-report tr {
+                display: table-row;
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+
+            #marsela-print-report th,
+            #marsela-print-report td {
+                display: table-cell;
+                position: static;
+                border: 1px solid #cbd5e1;
+                padding: 7pt 5pt;
+                font: 9pt Arial, sans-serif;
+                white-space: normal;
+                overflow-wrap: anywhere;
+                text-align: left;
+            }
+
+            #marsela-print-report th {
+                background: #17394c;
+                color: white;
+                font-weight: bold;
+            }
+
+            #marsela-print-report td {
+                color: #183449;
+                background: white;
+            }
+
+            #marsela-print-report tr:nth-child(even) td {
+                background: #f4f8f8;
+            }
+
+            #marsela-print-report .print-note {
+                font-size: 9pt;
+                margin-top: 12pt;
+                break-inside: avoid;
+            }
+        }
+    `;
+
+    const originalTitle = document.title;
+
+    const cleanup = () => {
+        document.documentElement.classList.remove('marsela-printing');
+        document.title = originalTitle;
+        sheet.remove();
+        style.remove();
+        window.removeEventListener('afterprint', cleanup);
+        finishPrint = null;
+    };
+
+    finishPrint = cleanup;
+
+    document.head.appendChild(style);
+    document.body.appendChild(sheet);
+    document.documentElement.classList.add('marsela-printing');
+    document.title = title;
+
+    window.addEventListener('afterprint', cleanup, { once: true });
+
+    try {
+        window.print();
+    } catch (error) {
+        cleanup();
+        console.error(error);
+        alert('Dialog cetak tidak tersedia. Coba gunakan browser biasa.');
+    }
+ }
+
  document.addEventListener('DOMContentLoaded',async()=>{
   $('insight-report-month').value=today().slice(0,7);
   $('insight-trend-refresh').addEventListener('click',trend);$('insight-trend-type').addEventListener('change',trend);$('insight-trend-months').addEventListener('change',trend);
