@@ -133,7 +133,13 @@ function table(events,data,weekNumbers){
     const n=data.totals.reduce((n,x)=>n+x.n,0);
 
     return `
-    <table class="mx-table">
+    <table class="mx-table" style="--mx-event-count:${events.length}">
+    <colgroup>
+        <col class="mx-col-no">
+        <col class="mx-col-name">
+        ${events.map(()=>'<col class="mx-col-event">').join('')}
+        <col class="mx-col-total">
+    </colgroup>
         <thead>
             <tr>
                 <th rowspan="2">No.</th>

@@ -730,3 +730,206 @@ body.marsela-qr-open-state { overflow:hidden; }
 .marsela-admin-actions{display:flex;gap:10px;margin-top:18px}.marsela-admin-actions button{flex:1}
 .marsela-member-note{padding:12px;font-size:13px;color:#dbe8ee}
 #marsela-manage-open[hidden], #marsela-menu-member-note[hidden]{display:none!important}
+
+
+/* MARSELA MATRIX POLISH */
+
+#mx-panel {
+    padding: 28px;
+    border-radius: 20px;
+    border: 1px solid #dbe6e9;
+    box-shadow: 0 8px 25px rgba(12,43,58,.06);
+}
+
+#mx-panel .mx-tools {
+    display: grid;
+    grid-template-columns: repeat(4,minmax(0,1fr));
+    align-items: end;
+    gap: 14px;
+    margin: 22px 0;
+}
+
+#mx-panel .mx-tools > label {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: #183a4c;
+}
+
+#rekap-section #mx-panel .mx-tools input[type="month"],
+#rekap-section #mx-panel .mx-tools select,
+#rekap-section #mx-panel .mx-tools button {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 56px;
+    min-height: 56px;
+    margin: 0;
+    border-radius: 14px;
+    font-family: inherit;
+    font-size: 16px;
+}
+
+#rekap-section #mx-panel .mx-tools input[type="month"],
+#rekap-section #mx-panel .mx-tools select {
+    display: block;
+    background: #fff;
+    color: #183a4c;
+    padding: 0 14px;
+    border: 1px solid #cbdedc;
+    font-weight: 600;
+    color-scheme: light;
+}
+
+#mx-panel .mx-tools button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 12px;
+    text-align: center;
+}
+
+#mx-panel #mx-load {
+    background: #138b77;
+    color: #fff;
+}
+
+#mx-panel #mx-print:not(:disabled) {
+    background: #173b50;
+    color: #fff;
+}
+
+#mx-panel .mx-confirm {
+    margin: 18px 0;
+    align-items: center;
+    line-height: 1.6;
+}
+
+#mx-panel .mx-legend {
+    gap: 8px;
+    margin: 16px 0;
+}
+
+#mx-panel .mx-pill {
+    min-width: 58px;
+    padding: 5px 9px;
+    border-radius: 20px;
+}
+
+#mx-panel .mx-scroll {
+    width: 100%;
+    overflow: auto;
+    border-radius: 12px;
+    max-height: 72vh;
+}
+
+#mx-panel .mx-table {
+    width: 100%;
+    min-width: calc(388px + 110px * var(--mx-event-count,1));
+    table-layout: fixed;
+    border-spacing: 0;
+}
+
+#mx-panel .mx-table .mx-col-no {
+    width: 48px;
+}
+
+#mx-panel .mx-table .mx-col-name {
+    width: 220px;
+}
+
+#mx-panel .mx-table .mx-col-total {
+    width: 120px;
+}
+
+#mx-panel .mx-table .mx-col-event {
+    width: auto;
+}
+
+#mx-panel .mx-table th,
+#mx-panel .mx-table td {
+    box-sizing: border-box;
+    min-width: 0;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+    padding: 9px 6px;
+}
+
+#mx-panel .mx-table tbody tr:nth-child(even) td,
+#mx-panel .mx-table tbody tr:nth-child(even) th {
+    background: #f4f8f7;
+}
+
+#mx-panel .mx-table tbody tr:hover td,
+#mx-panel .mx-table tbody tr:hover th {
+    background: #e8f6f2;
+}
+
+#mx-panel .mx-table thead th {
+    background: #ffe091;
+    color: #513b16;
+}
+
+/* Tablet */
+
+@media screen and (max-width: 1050px) {
+    #mx-panel .mx-tools {
+        grid-template-columns: repeat(2,minmax(0,1fr));
+    }
+}
+
+/* HP */
+
+@media screen and (max-width: 600px) {
+    #mx-panel {
+        padding: 16px;
+    }
+
+    #mx-panel .mx-tools {
+        grid-template-columns: minmax(0,1fr);
+        gap: 12px;
+    }
+
+    #mx-panel .mx-table .mx-col-name {
+        width: 180px;
+    }
+
+    #mx-panel .mx-table {
+        min-width: calc(348px + 110px * var(--mx-event-count,1));
+    }
+}
+
+/* Format PDF */
+
+@media print {
+    html.mx-printing #mx-print-sheet .mx-table {
+        width: 100%;
+        min-width: 0 !important;
+        table-layout: fixed !important;
+    }
+
+    #mx-print-sheet .mx-col-no {
+        width: 24pt;
+    }
+
+    #mx-print-sheet .mx-col-name {
+        width: 110pt;
+    }
+
+    #mx-print-sheet .mx-col-total {
+        width: 70pt;
+    }
+
+    #mx-print-sheet .mx-col-event {
+        width: auto;
+    }
+
+    #mx-print-sheet th,
+    #mx-print-sheet td {
+        overflow-wrap: anywhere;
+    }
+}

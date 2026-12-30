@@ -7,7 +7,7 @@ try{token=localStorage.getItem(KEY)||'';}catch{}
 const allowed=()=>validated&&!!token;
 window.marselaIsAdmin=allowed;
 window.marselaAdminToken=()=>allowed()?token:'';
-const privateSections=new Set(['laporan-section']);
+const privateSections=new Set(['laporan-section','rekap-section']);
 function sync(){
  const active=allowed();
  const menu=$('marsela-admin-menu-items');if(menu)menu.hidden=!active;
