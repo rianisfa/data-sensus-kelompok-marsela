@@ -142,12 +142,11 @@ function table(events,data,weekNumbers){
     </colgroup>
         <thead>
             <tr>
-                <th rowspan="2">No.</th>
-                <th rowspan="2">Nama lengkap</th>
-                ${head}
-                <th rowspan="2">Hadir / Total</th>
+                <th>No.</th>
+                <th>Nama lengkap</th>
+                ${columns}
+                <th>Hadir / Total</th>
             </tr>
-            <tr>${columns}</tr>
         </thead>
         <tbody>
             ${rows||`<tr><td colspan="${events.length+3}">Tidak ada anggota yang sesuai.</td></tr>`}
