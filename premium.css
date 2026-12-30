@@ -933,3 +933,93 @@ body.marsela-qr-open-state { overflow:hidden; }
         overflow-wrap: anywhere;
     }
 }
+/* ==========================================
+   MARSELA - PERBAIKAN FORM PRESENSI HISTORIS
+   ========================================== */
+
+/* Tiga kolom dengan lebar yang sama */
+#presensi-section #attendance-form:has(
+    > #historical-month-wrap:not([hidden])
+) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 18px;
+    width: 100%;
+}
+
+/* Seragamkan posisi label */
+#presensi-section #attendance-form:has(
+    > #historical-month-wrap:not([hidden])
+) > label:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    width: 100%;
+    min-width: 0;
+}
+
+/* Seragamkan ukuran ketiga input */
+#presensi-section #attendance-form #attendance-mode,
+#presensi-section #attendance-form #historical-month,
+#presensi-section #attendance-form #public-event {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: 60px;
+    min-height: 60px;
+    padding: 0 16px;
+    margin: 0;
+    border: 1px solid #cbdedc;
+    border-radius: 14px;
+    background: #ffffff;
+    color: #183a4c;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    color-scheme: light;
+}
+
+/* Informasi jumlah kegiatan tidak menggeser posisi input */
+#presensi-section #historical-month-info {
+    display: block;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #536c7a;
+}
+
+/* Tampilan saat input dipilih */
+#presensi-section #attendance-form #historical-month:focus,
+#presensi-section #attendance-form #attendance-mode:focus,
+#presensi-section #attendance-form #public-event:focus {
+    outline: none;
+    border-color: #138b77;
+    box-shadow: 0 0 0 4px rgba(19, 139, 119, 0.12);
+}
+
+/* Pastikan form yang disembunyikan tetap tersembunyi */
+#presensi-section #attendance-form > [hidden] {
+    display: none !important;
+}
+
+/* Tampilan tablet dan HP */
+@media screen and (max-width: 900px) {
+
+    #presensi-section #attendance-form:has(
+        > #historical-month-wrap:not([hidden])
+    ) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+    }
+
+    #presensi-section #attendance-form #attendance-mode,
+    #presensi-section #attendance-form #historical-month,
+    #presensi-section #attendance-form #public-event {
+        height: 54px;
+        min-height: 54px;
+    }
+}
