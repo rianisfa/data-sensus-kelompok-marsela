@@ -133,7 +133,7 @@
     }
     function drawManaged(){
       const shown=allManaged.filter(e=>archivedToggle.checked||!e.is_archived);
-      list.innerHTML=shown.length?shown.map(e=>`<div style="border:1px solid #dbe6e9;border-radius:10px;padding:10px;display:grid;gap:8px"><div><b>${escape(e.title)}</b><div style="font-size:12px;color:#526779">${escape(dateID(e.event_date))} · ${escape(e.jenis_pengajian)} ${e.is_archived?'· DIARSIPKAN':''}</div></div><div style="display:flex;flex-wrap:wrap;gap:6px"><button type="button" class="btn-muted" data-op="edit" data-id="${e.id}">Edit</button><button type="button" class="btn-muted" data-op="${e.is_archived?'restore':'archive'}" data-id="${e.id}">${e.is_archived?'Pulihkan':'Arsipkan'}</button><button type="button" class="btn-muted" data-op="delete" data-id="${e.id}">Hapus</button></div></div>`).join(''):'<p style="color:#526779">Tidak ada kegiatan.</p>';
+      list.innerHTML=shown.length?shown.map(e=>`<div style="border:1px solid #dbe6e9;border-radius:10px;padding:10px;display:grid;gap:8px"><div><b>${escape(e.title)}</b><div style="font-size:12px;color:#526779">${escape(dateID(e.event_date))} · ${escape(e.jenis_pengajian)} ${e.is_archived?'· DIARSIPKAN':''}</div></div><div style="display:flex;flex-wrap:wrap;gap:6px"><button type="button" class="btn-muted" data-op="edit" data-id="${e.id}">Edit</button><button type="button" class="btn-muted" data-op="${e.is_archived?'restore':'archive'}" data-id="${e.id}">${e.is_archived?'Pulihkan':'Arsipkan'}</button><button type="button" class="btn-muted" data-op="delete" data-id="${e.id}" style="color:#9b1c24">Hapus permanen</button></div></div>`).join(''):'<p style="color:#526779">Tidak ada kegiatan.</p>';
     }
     archivedToggle.addEventListener('change',drawManaged);
     newBtn.addEventListener('click',startNew);
@@ -149,11 +149,35 @@
         editHint.hidden=false;editHint.textContent=`Mengedit kegiatan #${event.id}. Tanggal terkunci jika sudah ada presensi atau sesi QR. Jenis pengajian dan peserta boleh disesuaikan; catatan presensi lama tetap tersimpan.`;
         field('title').focus();output.textContent='';return;
       }
-      const descriptions={archive:`Arsipkan kegiatan "${event.title}"? Riwayat tetap tersimpan.`,restore:`Pulihkan kegiatan "${event.title}"?`,delete:`HAPUS PERMANEN kegiatan "${event.title}"? Hanya dapat dilakukan jika belum ada presensi dan sesi QR.`};
+      if(op==='delete'){
+        saving=true;btn.disabled=true;output.textContent='Memeriksa jumlah presensi dan sesi QR…';
+        try{
+          const preview=await callAdmin('delete_event_preview',{eventId:event.id});
+          const target=preview.event, attendance=preview.attendanceCount, qr=preview.qrCount;
+          if(!target||String(target.id)!==String(event.id)||target.title!==event.title||target.event_date!==event.event_date){
+            output.textContent='Kegiatan telah berubah. Periksa daftar terbaru sebelum menghapus.';await reloadManaged();return;
+          }
+          if(!Number.isSafeInteger(attendance)||attendance<0||!Number.isSafeInteger(qr)||qr<0)throw new Error('Jumlah data terkait tidak valid.');
+          const phrase=`HAPUS #${target.id}`;
+          const deliberate=window.prompt(`HAPUS PERMANEN\n\n${target.title}\n${dateID(target.event_date)} · ID #${target.id}\n\n${attendance} data presensi dan ${qr} sesi QR akan ikut dihapus.\nData tidak dapat dikembalikan melalui aplikasi. Gunakan Arsipkan jika hanya ingin menyembunyikan jadwal.\n\nKetik tepat ${phrase} untuk melanjutkan:`,'');
+          if(deliberate!==phrase){output.textContent='Penghapusan dibatalkan. Tidak ada data yang dihapus.';return;}
+          if(!window.confirm(`Hapus permanen kegiatan #${target.id} dan ${attendance} presensi? Tindakan ini tidak dapat dibatalkan.`)){
+            output.textContent='Penghapusan dibatalkan. Tidak ada data yang dihapus.';return;
+          }
+          output.textContent='Menghapus kegiatan dan data terkait…';
+          const result=await callAdmin('delete_event_permanently',{eventId:target.id,confirmPhrase:phrase,confirmTitle:target.title,confirmDate:target.event_date,expectedAttendance:attendance,expectedQr:qr});
+          output.textContent=`Kegiatan berhasil dihapus permanen bersama ${result.deletedAttendance} data presensi dan ${result.deletedQr} sesi QR.`;
+          if(String(editingId)===String(target.id)){editingId=null;pending=null;form.reset();updateMudamudiChoice();syncOpenChoice();form.hidden=false;confirm.hidden=true;editHint.hidden=true;}
+          await reloadManaged();await Promise.allSettled([refreshData(),loadSchedule()]);window.dispatchEvent(new CustomEvent('marsela:events-changed'));await loadDashboard().catch(console.error);
+        }catch(err){output.textContent='Gagal menghapus: '+(err.message||String(err));}
+        finally{saving=false;btn.disabled=false;}
+        return;
+      }
+      const descriptions={archive:`Arsipkan kegiatan "${event.title}"? Riwayat tetap tersimpan.`,restore:`Pulihkan kegiatan "${event.title}"?`};
       if(!window.confirm(descriptions[op]))return;
       saving=true;btn.disabled=true;output.textContent='Memproses…';
       try{
-        await callAdmin(op==='delete'?'delete_event':op==='archive'?'archive_event':'restore_event',{eventId:event.id,...(op==='delete'?{confirmTitle:event.title}:{})});
+        await callAdmin(op==='archive'?'archive_event':'restore_event',{eventId:event.id});
         output.textContent='Perubahan kegiatan berhasil.';await reloadManaged();await Promise.allSettled([refreshData(),loadSchedule()]);window.dispatchEvent(new CustomEvent('marsela:events-changed'));await loadDashboard().catch(console.error);
       }catch(err){output.textContent='Gagal: '+(err.message||String(err));}
       finally{saving=false;btn.disabled=false;}
